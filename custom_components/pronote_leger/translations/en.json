@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Suivi scolaire pour Pronote",
+        "description": "Choisis comment te connecter. Le QR code est recommandé : aucun mot de passe n'est enregistré.",
+        "menu_options": {
+          "qrcode": "QR code Pronote (recommandé)",
+          "identifiants": "Identifiant et mot de passe"
+        }
+      },
+      "qrcode": {
+        "title": "Connexion par QR code",
+        "description": "Dans Pronote sur ordinateur : icône QR code en haut (« Se connecter avec l'application mobile »), choisis un code à 4 chiffres. Scanne le QR code avec l'appareil photo du téléphone (pas l'appli Pronote) et colle ici le texte obtenu (il commence par « jeton »). {erreur}",
+        "data": {
+          "qr": "Contenu du QR code",
+          "pin": "Code à 4 chiffres choisi",
+          "account_pin": "Code de sécurité du compte (si demandé)"
+        }
+      },
+      "identifiants": {
+        "title": "Connexion par identifiants",
+        "description": "Adresse Pronote (…/pronote/parent.html ou eleve.html), identifiants Pronote ou ENT. {erreur}",
+        "data": {
+          "url": "Adresse Pronote",
+          "username": "Identifiant",
+          "password": "Mot de passe",
+          "ent": "ENT"
+        }
+      },
+      "enfant": {
+        "title": "Choix de l'enfant",
+        "data": {
+          "enfant": "Enfant"
+        }
+      }
+    },
+    "error": {
+      "qr_invalide": "Ce texte n'est pas le contenu d'un QR code Pronote.",
+      "connexion": "Connexion refusée par Pronote."
+    }
+  }
+}

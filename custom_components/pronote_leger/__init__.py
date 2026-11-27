@@ -1,0 +1,138 @@
+"""Suivi scolaire pour Pronote : emploi du temps, cours annulés et profs absents.
+
+Peu d'appels à Pronote (3 relevés par jour), cache local en cas de panne,
+et un événement « pronote_leger_changement » quand un cours à venir est
+annulé, modifié ou ajouté.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+import homeassistant.util.dt as dt_util
+
+from . import api
+from .const import DOMAIN, EVENT_CHANGEMENT, EVENT_NOUVEAU, HEURES_RELEVE
+
+_LOGGER = logging.getLogger(__name__)
+PLATFORMS = ["calendar", "sensor"]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    coord = PronoteCoordinator(hass, entry)
+    await coord.async_config_entry_first_refresh()
+    for h in HEURES_RELEVE:
+        entry.async_on_unload(
+            async_track_time_change(hass, coord.releve_planifie, hour=h, minute=10, second=0)
+        )
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
+
+    async def _actualiser(_call: ServiceCall) -> None:
+        for c in hass.data[DOMAIN].values():
+            await c.forcer()
+
+    if not hass.services.has_service(DOMAIN, "actualiser"):
+        hass.services.async_register(DOMAIN, "actualiser", _actualiser)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+    return ok
+
+
+class PronoteCoordinator(DataUpdateCoordinator):
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=None)
+        self.entry = entry
+        self.store = Store(hass, 1, f"{DOMAIN}_{entry.entry_id}")
+        self._cache: dict | None = None
+        self._forcer = False
+
+    async def releve_planifie(self, _now) -> None:
+        await self.forcer()
+
+    async def forcer(self) -> None:
+        self._forcer = True
+        await self.async_refresh()
+
+    async def _async_update_data(self) -> dict:
+        if self._cache is None:
+            self._cache = await self.store.async_load() or {}
+        dernier = self._cache.get("dernier_appel")
+        if (
+            not self._forcer
+            and self._cache.get("cours") is not None
+            and dernier
+            and dt_util.utcnow() - dt_util.parse_datetime(dernier) < timedelta(hours=4)
+        ):
+            return self._cache  # redémarrage de HA : pas de nouvel appel
+        self._forcer = False
+
+        r = await self.hass.async_add_executor_job(api.releve, dict(self.entry.data))
+        if r.creds:  # le jeton change à chaque connexion : on l'enregistre tout de suite
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, "creds": r.creds}
+            )
+        if r.erreur or r.cours is None:
+            err = r.erreur or "aucune donnée"
+            self._cache["derniere_erreur"] = str(err)[:300]
+            await self.store.async_save(self._cache)
+            if self._cache.get("cours") is not None:
+                _LOGGER.warning("Pronote indisponible (%s) : données en cache", err)
+                return self._cache
+            raise UpdateFailed(f"Pronote : {err}")
+
+        anciens = {c["id"] + c["debut"]: c for c in self._cache.get("cours") or []}
+        if anciens:
+            self._signaler(anciens, r.cours, r.nom)
+        self._signaler_extras(self._cache.get("extras") or {}, r.extras, r.nom)
+        self._cache.update({
+            "cours": r.cours,
+            "extras": r.extras,
+            "nom": r.nom,
+            "dernier_appel": dt_util.utcnow().isoformat(),
+        })
+        self._cache.pop("derniere_erreur", None)
+        await self.store.async_save(self._cache)
+        return self._cache
+
+    def _signaler(self, anciens: dict, nouveaux: list, nom) -> None:
+        maintenant = dt_util.now()
+        limite = maintenant + timedelta(days=8)
+        for c in nouveaux:
+            debut = dt_util.as_local(dt_util.parse_datetime(c["debut"])) if dt_util.parse_datetime(c["debut"]).tzinfo else dt_util.parse_datetime(c["debut"]).replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+            if not maintenant < debut < limite:
+                continue
+            a = anciens.get(c["id"] + c["debut"])
+            if a is None:
+                type_ = "ajout"
+            elif c["annule"] and not a["annule"]:
+                type_ = "annulation"
+            elif (c["statut"] or "") != (a["statut"] or ""):
+                type_ = "statut"
+            else:
+                continue
+            self.hass.bus.async_fire(EVENT_CHANGEMENT, {
+                "eleve": nom, "type": type_, "matiere": c["matiere"],
+                "debut": debut.isoformat(), "fin": c["fin"], "statut": c["statut"],
+                "annule": c["annule"], "prof": c["prof"], "salle": c["salle"],
+            })
+
+    def _signaler_extras(self, avant: dict, apres: dict, nom) -> None:
+        """Nouvelles notes, absences, retards (rien au tout premier relevé)."""
+        for cle, type_ in (("notes", "note"), ("absences", "absence"), ("retards", "retard"), ("devoirs", "devoir")):
+            if cle not in avant or not isinstance(apres.get(cle), list) or not isinstance(avant.get(cle), list):
+                continue
+            connus = {x["id"] for x in avant[cle]}
+            for x in apres[cle]:
+                if x["id"] not in connus:
+                    self.hass.bus.async_fire(EVENT_NOUVEAU, {"eleve": nom, "type": type_, **x})
