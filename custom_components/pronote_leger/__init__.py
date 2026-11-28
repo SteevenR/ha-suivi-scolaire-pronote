@@ -127,12 +127,40 @@ class PronoteCoordinator(DataUpdateCoordinator):
                 "annule": c["annule"], "prof": c["prof"], "salle": c["salle"],
             })
 
+    @staticmethod
+    def _cle(type_: str, x: dict) -> str:
+        """Clé stable d'un élément : Pronote change ses identifiants à chaque connexion."""
+        champs = {
+            "note": ("matiere", "date", "sur", "coef", "commentaire"),
+            "devoir": ("matiere", "pour", "description"),
+            "absence": ("debut", "fin"),
+            "retard": ("date", "minutes"),
+        }[type_]
+        return "|".join(str(x.get(c) or "")[:120] for c in champs)
+
     def _signaler_extras(self, avant: dict, apres: dict, nom) -> None:
-        """Nouvelles notes, absences, retards (rien au tout premier relevé)."""
+        """Nouvelles notes, absences, retards, devoirs (rien au tout premier relevé).
+
+        Les éléments déjà vus sont mémorisés par leur contenu, pas par l'identifiant
+        Pronote (qui change à chaque connexion) : un relevé forcé ou une liste
+        momentanément vide ne renvoie donc pas de fausses nouveautés.
+        """
+        vus = self._cache.setdefault("vus", {})
         for cle, type_ in (("notes", "note"), ("absences", "absence"), ("retards", "retard"), ("devoirs", "devoir")):
-            if cle not in avant or not isinstance(apres.get(cle), list) or not isinstance(avant.get(cle), list):
+            liste = apres.get(cle)
+            if not isinstance(liste, list):
                 continue
-            connus = {x["id"] for x in avant[cle]}
-            for x in apres[cle]:
-                if x["id"] not in connus:
-                    self.hass.bus.async_fire(EVENT_NOUVEAU, {"eleve": nom, "type": type_, **x})
+            if type_ not in vus:
+                if not isinstance(avant.get(cle), list):  # tout premier relevé : on mémorise sans notifier
+                    vus[type_] = [self._cle(type_, x) for x in liste]
+                    continue
+                vus[type_] = [self._cle(type_, x) for x in avant[cle]]
+            connus = set(vus[type_])
+            for x in liste:
+                k = self._cle(type_, x)
+                if k in connus:
+                    continue
+                connus.add(k)
+                vus[type_].append(k)
+                self.hass.bus.async_fire(EVENT_NOUVEAU, {"eleve": nom, "type": type_, **x})
+            vus[type_] = vus[type_][-500:]

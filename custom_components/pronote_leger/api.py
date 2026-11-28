@@ -176,7 +176,7 @@ def _extras(client) -> dict:
                 "coef": g.coefficient, "moyenne_classe": g.average,
                 "commentaire": g.comment or None,
             })
-        return sorted(res, key=lambda n: (n["date"] or "", n["id"]))
+        return sorted(res, key=lambda n: (n["date"] or "", n["matiere"], n["commentaire"] or ""))
 
     def moyennes():
         return [{
