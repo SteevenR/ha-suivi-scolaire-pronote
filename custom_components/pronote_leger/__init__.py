@@ -91,7 +91,8 @@ class PronoteCoordinator(DataUpdateCoordinator):
                 return self._cache
             raise UpdateFailed(f"Pronote : {err}")
 
-        anciens = {c["id"] + c["debut"]: c for c in self._cache.get("cours") or []}
+        # Clé par contenu : l'identifiant Pronote change à chaque connexion.
+        anciens = {self._cle_cours(c): c for c in self._cache.get("cours") or []}
         if anciens:
             self._signaler(anciens, r.cours, r.nom)
         self._signaler_extras(self._cache.get("extras") or {}, r.extras, r.nom)
@@ -105,15 +106,24 @@ class PronoteCoordinator(DataUpdateCoordinator):
         await self.store.async_save(self._cache)
         return self._cache
 
+    @staticmethod
+    def _cle_cours(c: dict) -> str:
+        return f'{str(c.get("debut") or "")[:16]}|{c.get("matiere") or ""}'
+
     def _signaler(self, anciens: dict, nouveaux: list, nom) -> None:
         maintenant = dt_util.now()
         limite = maintenant + timedelta(days=8)
+        # Un cours au-delà de la fin du relevé précédent n'est pas « ajouté » :
+        # c'est juste un nouveau jour qui entre dans la fenêtre de l'emploi du temps.
+        horizon = max(str(a.get("debut") or "")[:10] for a in anciens.values())
         for c in nouveaux:
             debut = dt_util.as_local(dt_util.parse_datetime(c["debut"])) if dt_util.parse_datetime(c["debut"]).tzinfo else dt_util.parse_datetime(c["debut"]).replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
             if not maintenant < debut < limite:
                 continue
-            a = anciens.get(c["id"] + c["debut"])
+            a = anciens.get(self._cle_cours(c))
             if a is None:
+                if str(c["debut"])[:10] >= horizon:
+                    continue
                 type_ = "ajout"
             elif c["annule"] and not a["annule"]:
                 type_ = "annulation"
