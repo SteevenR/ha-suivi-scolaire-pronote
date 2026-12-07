@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Suivi scolaire pour Pronote",
-        "description": "Choisis comment te connecter. Le QR code est recommandé : aucun mot de passe n'est enregistré.",
+        "description": "Choisis comment te connecter. Le QR code est recommandé : aucun mot de passe n'est enregistré, et il marche quel que soit l'ENT.",
         "menu_options": {
           "qrcode": "QR code Pronote (recommandé)",
           "identifiants": "Identifiant et mot de passe"
@@ -11,33 +11,54 @@
       },
       "qrcode": {
         "title": "Connexion par QR code",
-        "description": "Dans Pronote sur ordinateur : icône QR code en haut (« Se connecter avec l'application mobile »), choisis un code à 4 chiffres. Scanne le QR code avec l'appareil photo du téléphone (pas l'appli Pronote) et colle ici le texte obtenu (il commence par « jeton »). {erreur}",
+        "description": "Dans Pronote sur ordinateur : icône QR code en haut (« Se connecter avec l'application mobile »), choisis un code à 4 chiffres. Scanne le QR code avec l'appareil photo du téléphone (pas l'appli Pronote) et colle ici le texte obtenu (il commence par « jeton »). Enfants dans plusieurs établissements (collège + lycée…) : ajoute l'intégration une fois par établissement, avec le QR code du PRONOTE de chacun. {erreur}",
         "data": {
           "qr": "Contenu du QR code",
           "pin": "Code à 4 chiffres choisi",
-          "account_pin": "Code de sécurité du compte (si demandé)"
+          "account_pin": "Code de sécurité du compte (si la double authentification est activée)"
         }
       },
       "identifiants": {
         "title": "Connexion par identifiants",
-        "description": "Adresse Pronote (…/pronote/parent.html ou eleve.html), identifiants Pronote ou ENT. {erreur}",
+        "description": "Adresse Pronote (…/pronote/parent.html ou eleve.html), identifiants Pronote ou ENT. Choisis l'ENT de l'établissement (celui du lycée n'est souvent pas celui du collège). {erreur}",
         "data": {
           "url": "Adresse Pronote",
           "username": "Identifiant",
           "password": "Mot de passe",
-          "ent": "ENT"
+          "ent": "ENT",
+          "account_pin": "Code de sécurité du compte (si la double authentification est activée)"
         }
       },
       "enfant": {
         "title": "Choix de l'enfant",
+        "description": "Un enfant par entrée. Pour suivre un autre enfant, ajoute l'intégration une nouvelle fois (avec un nouveau QR code : chacun ne sert qu'une fois).",
         "data": {
           "enfant": "Enfant"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnexion à Pronote",
+        "description": "PRONOTE refuse la connexion pour « {titre} » (jeton expiré, appareil déconnecté, panne de PRONOTE…). Génère un nouveau QR code dans PRONOTE (ou saisis le mot de passe) : l'historique et les entités sont conservés. {erreur}",
+        "data": {
+          "qr": "Contenu du QR code",
+          "pin": "Code à 4 chiffres choisi",
+          "password": "Mot de passe",
+          "account_pin": "Code de sécurité du compte (si demandé)"
         }
       }
     },
     "error": {
       "qr_invalide": "Ce texte n'est pas le contenu d'un QR code Pronote.",
-      "connexion": "Connexion refusée par Pronote."
+      "connexion": "Connexion refusée par Pronote (QR code expiré ou déjà utilisé, code à 4 chiffres faux, mauvais identifiants ou mauvais ENT).",
+      "code_requis": "Ce compte a la double authentification : saisis le code de sécurité du compte.",
+      "injoignable": "Pronote ne répond pas correctement. Réessaie dans quelques minutes.",
+      "mauvais_compte": "Ce QR code vient d'un compte élève : utilise celui du compte parent.",
+      "enfant_absent": "L'enfant suivi n'apparaît pas dans ce compte."
+    },
+    "abort": {
+      "already_configured": "Cet élève est déjà suivi pour cet établissement.",
+      "tous_suivis": "Tous les enfants de ce compte sont déjà suivis.",
+      "reauth_successful": "Reconnexion réussie."
     }
   }
 }

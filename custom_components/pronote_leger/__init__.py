@@ -11,6 +11,7 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -21,11 +22,15 @@ from .const import DOMAIN, EVENT_CHANGEMENT, EVENT_NOUVEAU, HEURES_RELEVE
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["calendar", "sensor"]
+# Refus de connexion d'affilée avant de demander un nouveau QR code : un seul
+# refus peut venir d'une panne passagère de PRONOTE.
+REFUS_AVANT_RECONNEXION = 2
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coord = PronoteCoordinator(hass, entry)
     await coord.async_config_entry_first_refresh()
+    _donner_identifiant(hass, entry, coord)
     for h in HEURES_RELEVE:
         entry.async_on_unload(
             async_track_time_change(hass, coord.releve_planifie, hour=h, minute=10, second=0)
@@ -40,6 +45,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.services.async_register(DOMAIN, "actualiser", _actualiser)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _donner_identifiant(hass: HomeAssistant, entry: ConfigEntry, coord) -> None:
+    """Les entrées créées avant la v1.1 n'ont pas d'identifiant (doublons possibles)."""
+    from .config_flow import _identifiant
+
+    nom = (coord.data or {}).get("nom") or entry.data.get("enfant")
+    if entry.unique_id or not nom:
+        return
+    uid = _identifiant(dict(entry.data), nom)
+    if any(e.unique_id == uid for e in hass.config_entries.async_entries(DOMAIN)):
+        return
+    hass.config_entries.async_update_entry(entry, unique_id=uid)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -85,11 +103,19 @@ class PronoteCoordinator(DataUpdateCoordinator):
         if r.erreur or r.cours is None:
             err = r.erreur or "aucune donnée"
             self._cache["derniere_erreur"] = str(err)[:300]
+            refus = self._cache.get("refus_connexion", 0) + 1 if r.erreur_auth else 0
+            self._cache["refus_connexion"] = refus
             await self.store.async_save(self._cache)
-            if self._cache.get("cours") is not None:
+            if self._cache.get("cours") is None:
+                if r.erreur_auth:
+                    raise ConfigEntryAuthFailed(f"Pronote refuse la connexion : {err}")
+                raise UpdateFailed(f"Pronote : {err}")
+            if refus >= REFUS_AVANT_RECONNEXION:
+                _LOGGER.warning("Pronote refuse la connexion (%s) : reconnexion demandée", err)
+                self.entry.async_start_reauth(self.hass)
+            else:
                 _LOGGER.warning("Pronote indisponible (%s) : données en cache", err)
-                return self._cache
-            raise UpdateFailed(f"Pronote : {err}")
+            return self._cache
 
         # Clé par contenu : l'identifiant Pronote change à chaque connexion.
         anciens = {self._cle_cours(c): c for c in self._cache.get("cours") or []}
@@ -103,6 +129,7 @@ class PronoteCoordinator(DataUpdateCoordinator):
             "dernier_appel": dt_util.utcnow().isoformat(),
         })
         self._cache.pop("derniere_erreur", None)
+        self._cache.pop("refus_connexion", None)
         await self.store.async_save(self._cache)
         return self._cache
 

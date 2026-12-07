@@ -10,7 +10,26 @@ from pronotepy import ent as ents
 
 from .const import JOURS_APRES, JOURS_AVANT
 
-ENTS = {"aucun": None, "ile_de_france": "ile_de_france"}
+
+
+def liste_ents() -> list[str]:
+    """Tous les ENT gérés par pronotepy (collèges, lycées, académies…)."""
+    noms = [n for n in dir(ents) if not n.startswith("_") and callable(getattr(ents, n))]
+    return ["aucun"] + sorted(n for n in noms if n not in ("ENTFunction",))
+
+
+class ErreurConnexion(Exception):
+    """PRONOTE refuse la connexion : jeton expiré, mot de passe ou code faux, ENT…"""
+
+
+class CodeRequis(ErreurConnexion):
+    """Le compte a la double authentification : un code de sécurité est demandé."""
+
+
+ERREURS_AUTH = (
+    pronotepy.CryptoError, pronotepy.ENTLoginError, pronotepy.MFAError,
+    pronotepy.QRCodeDecryptError,
+)
 
 
 class Resultat:
@@ -23,19 +42,42 @@ class Resultat:
         self.cours: list[dict] | None = None
         self.extras: dict = {}
         self.erreur: Exception | None = None
+        self.erreur_auth = False
 
 
 def _classe(url: str):
     return pronotepy.ParentClient if "parent" in url else pronotepy.Client
 
 
+def _verifie(fabrique):
+    """Lance une connexion et traduit les refus de PRONOTE en ErreurConnexion.
+
+    pronotepy ne lève pas toujours d'erreur quand PRONOTE refuse : le client
+    reste « non connecté » (ou plante plus loin sur KeyError 'dataSec' pour un
+    compte parent). On le détecte ici pour pouvoir demander une reconnexion.
+    """
+    try:
+        client = fabrique()
+    except pronotepy.MFAError as err:
+        raise CodeRequis(str(err)) from err
+    except ERREURS_AUTH as err:
+        raise ErreurConnexion(f"{type(err).__name__}: {err}") from err
+    except KeyError as err:
+        if err.args and err.args[0] == "dataSec":
+            raise ErreurConnexion("connexion refusée par PRONOTE") from err
+        raise
+    if getattr(client, "logged_in", True) is False:
+        raise ErreurConnexion("connexion refusée par PRONOTE")
+    return client
+
+
 def connexion_qr(qr_texte: str, pin: str, account_pin: str | None) -> tuple:
     qr = json.loads(qr_texte)
     cls = _classe(qr["url"])
     uid = uuidlib.uuid4().hex
-    client = cls.qrcode_login(
+    client = _verifie(lambda: cls.qrcode_login(
         qr, pin, uid, account_pin=account_pin or None, device_name="Home Assistant"
-    )
+    ))
     return client, uid
 
 
@@ -43,15 +85,31 @@ def _login(data: dict):
     if data["mode"] == "jeton":
         c = data["creds"]
         cls = _classe(c["pronote_url"])
-        return cls.token_login(
+        return _verifie(lambda: cls.token_login(
             c["pronote_url"], c["username"], c["password"], c["uuid"],
             account_pin=data.get("account_pin") or None,
             client_identifier=c.get("client_identifier"),
             device_name="Home Assistant",
-        )
-    ent = getattr(ents, ENTS[data["ent"]]) if ENTS.get(data.get("ent")) else None
+        ))
+    nom_ent = data.get("ent")
+    ent = getattr(ents, nom_ent) if nom_ent and nom_ent != "aucun" else None
     cls = pronotepy.ParentClient if data.get("parent") else pronotepy.Client
-    return cls(data["url"], username=data["username"], password=data["password"], ent=ent)
+    return _verifie(lambda: cls(
+        data["url"], username=data["username"], password=data["password"], ent=ent,
+        account_pin=data.get("account_pin") or None,
+        client_identifier=data.get("client_identifier"),
+        device_name="Home Assistant",
+    ))
+
+
+def nom_et_etablissement(client) -> tuple[str, str]:
+    """Nom de l'élève suivi et son établissement (vide si inconnu)."""
+    info = client._selected_child if isinstance(client, pronotepy.ParentClient) else client.info
+    try:
+        etab = info.establishment or ""
+    except Exception:  # noqa: BLE001
+        etab = ""
+    return info.name, etab
 
 
 def _lecons(client, debut: date, fin: date) -> tuple[list, list]:
@@ -116,12 +174,21 @@ def releve(data: dict) -> Resultat:
     """Se connecte, mémorise le nouveau jeton, récupère les cours."""
     r = Resultat()
     try:
-        client = _login(data)
+        try:
+            client = _login(data)
+        except ErreurConnexion:
+            r.erreur_auth = True
+            raise
         if data["mode"] == "jeton":
             r.creds = client.export_credentials()
         if isinstance(client, pronotepy.ParentClient):
             r.enfants = [e.name for e in client.children]
             if data.get("enfant"):
+                if data["enfant"] not in r.enfants:
+                    raise pronotepy.ChildNotFound(
+                        f"enfant « {data['enfant']} » absent de ce compte "
+                        f"(enfants vus : {', '.join(r.enfants) or 'aucun'})"
+                    )
                 client.set_child(data["enfant"])
             r.nom = client._selected_child.name
         else:

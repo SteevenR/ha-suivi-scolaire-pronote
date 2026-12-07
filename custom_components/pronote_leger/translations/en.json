@@ -2,42 +2,63 @@
   "config": {
     "step": {
       "user": {
-        "title": "Suivi scolaire pour Pronote",
-        "description": "Choisis comment te connecter. Le QR code est recommandé : aucun mot de passe n'est enregistré.",
+        "title": "School tracking for Pronote",
+        "description": "Choose how to sign in. The QR code is recommended: no password is stored and it works whatever the ENT.",
         "menu_options": {
-          "qrcode": "QR code Pronote (recommandé)",
-          "identifiants": "Identifiant et mot de passe"
+          "qrcode": "Pronote QR code (recommended)",
+          "identifiants": "Username and password"
         }
       },
       "qrcode": {
-        "title": "Connexion par QR code",
-        "description": "Dans Pronote sur ordinateur : icône QR code en haut (« Se connecter avec l'application mobile »), choisis un code à 4 chiffres. Scanne le QR code avec l'appareil photo du téléphone (pas l'appli Pronote) et colle ici le texte obtenu (il commence par « jeton »). {erreur}",
+        "title": "Sign in with QR code",
+        "description": "In Pronote on a computer: QR code icon at the top (\"Se connecter avec l'application mobile\"), pick a 4-digit code. Scan the QR code with the phone camera (not the Pronote app) and paste the text here (it starts with \"jeton\"). Children in several schools: add the integration once per school, with each school's Pronote QR code. {erreur}",
         "data": {
-          "qr": "Contenu du QR code",
-          "pin": "Code à 4 chiffres choisi",
-          "account_pin": "Code de sécurité du compte (si demandé)"
+          "qr": "QR code content",
+          "pin": "4-digit code",
+          "account_pin": "Account security code (if two-factor authentication is on)"
         }
       },
       "identifiants": {
-        "title": "Connexion par identifiants",
-        "description": "Adresse Pronote (…/pronote/parent.html ou eleve.html), identifiants Pronote ou ENT. {erreur}",
+        "title": "Sign in with credentials",
+        "description": "Pronote address (…/pronote/parent.html or eleve.html), Pronote or ENT credentials. Pick the school's ENT. {erreur}",
         "data": {
-          "url": "Adresse Pronote",
-          "username": "Identifiant",
-          "password": "Mot de passe",
-          "ent": "ENT"
+          "url": "Pronote address",
+          "username": "Username",
+          "password": "Password",
+          "ent": "ENT",
+          "account_pin": "Account security code (if two-factor authentication is on)"
         }
       },
       "enfant": {
-        "title": "Choix de l'enfant",
+        "title": "Choose the child",
+        "description": "One child per entry. To follow another child, add the integration again (with a new QR code: each one works only once).",
         "data": {
-          "enfant": "Enfant"
+          "enfant": "Child"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect to Pronote",
+        "description": "PRONOTE refuses the connection for \"{titre}\" (expired token, device signed out, Pronote outage…). Generate a new QR code in PRONOTE (or enter the password): history and entities are kept. {erreur}",
+        "data": {
+          "qr": "QR code content",
+          "pin": "4-digit code",
+          "password": "Password",
+          "account_pin": "Account security code (if asked)"
         }
       }
     },
     "error": {
-      "qr_invalide": "Ce texte n'est pas le contenu d'un QR code Pronote.",
-      "connexion": "Connexion refusée par Pronote."
+      "qr_invalide": "This text is not a Pronote QR code.",
+      "connexion": "Pronote refused the connection (QR code expired or already used, wrong 4-digit code, wrong credentials or wrong ENT).",
+      "code_requis": "This account uses two-factor authentication: enter the account security code.",
+      "injoignable": "Pronote is not answering properly. Try again in a few minutes.",
+      "mauvais_compte": "This QR code comes from a student account: use the parent account's.",
+      "enfant_absent": "The followed child is not in this account."
+    },
+    "abort": {
+      "already_configured": "This student is already followed for this school.",
+      "tous_suivis": "All children of this account are already followed.",
+      "reauth_successful": "Reconnected."
     }
   }
 }

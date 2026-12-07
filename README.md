@@ -29,6 +29,8 @@ Intégration Home Assistant **non officielle** pour suivre la scolarité d'un é
 - **Sobre** : 3 relevés par jour (6h10, 12h10, 17h10), pas d'interrogation permanente.
 - **Robuste** : cache local — si PRONOTE ne répond pas, les dernières données restent disponibles ; une semaine d'emploi du temps non publiée ne fait pas tout échouer ; chaque rubrique (notes, menus…) est indépendante.
 - **Connexion par QR code** : aucun mot de passe enregistré, seulement un jeton renouvelé à chaque connexion.
+- **Plusieurs enfants, plusieurs établissements** : un enfant au collège et un au lycée, ou deux dans le même collège, chacun avec ses entités (voir ci-dessous).
+- **Reconnexion guidée** : si PRONOTE révoque l'accès (jeton expiré, panne, appareils déconnectés), Home Assistant demande un nouveau QR code, sans perdre l'historique ni les automatisations.
 
 ## Installation (HACS)
 
@@ -43,11 +45,20 @@ Intégration Home Assistant **non officielle** pour suivre la scolarité d'un é
 3. Scannez le QR code avec l'**appareil photo** du téléphone (pas l'appli PRONOTE) et copiez le texte obtenu (il commence par `{"jeton":`).
 4. Collez-le dans le formulaire avec le code à 4 chiffres. Le QR code est valable 10 minutes et une seule fois.
 
-Pour un compte parent avec plusieurs enfants, l'intégration demande lequel suivre (ajoutez l'intégration une fois par enfant).
+Si le compte a la **double authentification**, renseignez aussi le code de sécurité du compte.
+
+### Plusieurs enfants
+
+Une entrée = un enfant dans un établissement. Ajoutez l'intégration **une fois par enfant**, avec un **nouveau QR code** à chaque fois (un QR code ne sert qu'une fois).
+
+- **Même établissement** : l'intégration propose les enfants du compte parent et masque ceux déjà suivis.
+- **Établissements différents (collège + lycée…)** : chaque établissement a son propre PRONOTE. Ouvrez le PRONOTE du lycée (via l'ENT du lycée, souvent celui de la région, différent de celui du collège), générez le QR code depuis cette page, puis ajoutez l'intégration. Le QR code fonctionne quel que soit l'ENT, même quand l'ENT ne montre qu'un seul de vos enfants.
+
+Chaque entrée s'appelle « Pronote – Prénom NOM (Établissement) » et les événements portent le nom de l'élève (`eleve`), pour distinguer les enfants dans vos automatisations.
 
 ### Connexion par identifiants
 
-Adresse PRONOTE (`…/pronote/parent.html` ou `eleve.html`), identifiant et mot de passe, et le cas échéant l'ENT (Île-de-France disponible). Beaucoup d'ENT imposent aujourd'hui des protections incompatibles : préférez le QR code.
+Adresse PRONOTE (`…/pronote/parent.html` ou `eleve.html`), identifiant et mot de passe, et le cas échéant l'ENT de l'établissement (tous les ENT gérés par pronotepy sont proposés : académies, régions, départements). Code de sécurité du compte si la double authentification est activée. Beaucoup d'ENT imposent aujourd'hui des protections incompatibles : préférez le QR code.
 
 ## Exemple : notification de cours annulé
 
@@ -73,7 +84,16 @@ automation:
 
 - Données en léger différé (3 relevés par jour, ou à la demande via le service).
 - Ce que l'intégration affiche dépend de ce que l'établissement publie dans PRONOTE (menus, devoirs…).
-- Si PRONOTE révoque l'accès (changement de mot de passe, appareils déconnectés, nouvelle année), refaites la connexion par QR code.
+- Si PRONOTE refuse la connexion deux relevés de suite (changement de mot de passe, appareils déconnectés, nouvelle année, panne de PRONOTE), une **reconnexion** apparaît dans Paramètres → Appareils et services : collez un nouveau QR code. En attendant, les dernières données restent affichées.
+
+## Tests
+
+```bash
+pip install -r requirements_test.txt
+pytest
+```
+
+Les tests simulent des comptes PRONOTE (parent avec un enfant au collège et un au lycée, deux enfants dans le même collège, refus de connexion, double authentification) : aucun vrai compte n'est nécessaire.
 
 ## Licence
 
