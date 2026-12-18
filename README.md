@@ -12,7 +12,7 @@ Intégration Home Assistant **non officielle** pour suivre la scolarité d'un é
 | Devoirs à faire | nombre + liste (matière, date, énoncé, fait/pas fait) |
 | Devoirs pour le prochain jour de cours | idem, pour le prochain jour où l'élève a cours |
 | Dernière note | note, coefficient, moyenne de la classe + 15 dernières notes |
-| Moyenne générale | moyenne de la période + détail par matière (élève / classe) |
+| Moyenne générale | moyenne de la période + détail par matière (élève / classe), avec toutes les notes de la période (date, note, barème, coefficient, moyenne de la classe) |
 | Absences / Retards (période) | nombre, non justifiés, détail et motifs |
 | Contrôles des 7 prochains jours | d'après l'emploi du temps |
 | Menu de la cantine | si l'établissement le publie |

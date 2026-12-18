@@ -109,7 +109,21 @@ class MoyenneGenerale(_Base):
 
     @property
     def extra_state_attributes(self):
-        return {"periode": self.x.get("periode"), "moyennes": self.x.get("moyennes") or []}
+        # Toutes les notes de la période, rangées sous la moyenne de leur matière.
+        par_matiere: dict[str, list] = {}
+        for n in self.x.get("notes") or []:
+            par_matiere.setdefault(n.get("matiere") or "?", []).append({
+                k: n.get(k) for k in ("date", "note", "sur", "coef", "moyenne_classe", "commentaire")
+            })
+        moyennes = []
+        for m in self.x.get("moyennes") or []:
+            notes = par_matiere.pop(m.get("matiere") or "?", [])
+            moyennes.append({**m, "nb_notes": len(notes), "notes": notes})
+        # Notes d'une matière sans moyenne publiée (rare) : gardées à part.
+        for matiere, notes in par_matiere.items():
+            moyennes.append({"matiere": matiere, "eleve": None, "classe": None, "sur": None,
+                             "nb_notes": len(notes), "notes": notes})
+        return {"periode": self.x.get("periode"), "moyennes": moyennes}
 
 
 class Absences(_Base):
